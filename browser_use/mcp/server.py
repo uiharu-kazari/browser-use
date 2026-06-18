@@ -622,7 +622,7 @@ class BrowserUseServer:
 			kwargs['base_url'] = base_url
 		if api_key := llm_config.get('api_key'):
 			self.llm = ChatOpenAI(
-				model=llm_config.get('model', 'gpt-o4-mini'),
+				model=llm_config.get('model', 'gpt-4.1-mini'),
 				api_key=api_key,
 				temperature=llm_config.get('temperature', 0.7),
 				**kwargs,
