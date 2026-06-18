@@ -344,7 +344,9 @@ class Element:
 					await asyncio.sleep(0.1)
 					return
 				except Exception as js_e:
-					raise Exception(f'Failed to click element: {e}')
+					# Report the JS-click failure (js_e) that actually broke the fallback,
+					# and keep the original mouse-event error (e) as context.
+					raise Exception(f'Failed to click element via JS fallback: {js_e} (original error: {e})') from js_e
 
 		except Exception as e:
 			# Extract key element info for error message
