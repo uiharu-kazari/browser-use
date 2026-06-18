@@ -18,8 +18,10 @@ class Rect:
 	y2: float
 
 	def __post_init__(self):
+		# __post_init__'s return value is discarded, so `return False` silently allowed
+		# inverted rectangles to be built and corrupt area()/intersects()/contains() math.
 		if not (self.x1 <= self.x2 and self.y1 <= self.y2):
-			return False
+			raise ValueError(f'Invalid Rect: ({self.x1}, {self.y1}, {self.x2}, {self.y2}) is not bottom-left <= top-right')
 
 	# --- fast relations ----------------------------------------------------
 	def area(self) -> float:
