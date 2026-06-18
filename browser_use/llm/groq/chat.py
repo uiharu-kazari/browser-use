@@ -168,19 +168,35 @@ class ChatGroq(BaseChatModel):
 		"""Handle structured output using either tool calling or JSON schema."""
 		schema = SchemaOptimizer.create_optimized_json_schema(output_format)
 
-		if self.model in ToolCallingModels:
+		used_tool_calling = self.model in ToolCallingModels
+		if used_tool_calling:
 			response = await self._invoke_with_tool_calling(groq_messages, output_format, schema)
 		else:
 			response = await self._invoke_with_json_schema(groq_messages, output_format, schema)
 
-		if not response.choices[0].message.content:
-			raise ModelProviderError(
-				message='No content in response',
-				status_code=500,
-				model=self.name,
-			)
+		message = response.choices[0].message
 
-		parsed_response = output_format.model_validate_json(response.choices[0].message.content)
+		# Tool-calling models return the structured payload as the tool call's `arguments`,
+		# not in `message.content` (which is typically empty when tool_choice='required').
+		if used_tool_calling:
+			tool_calls = message.tool_calls or []
+			if not tool_calls or not tool_calls[0].function.arguments:
+				raise ModelProviderError(
+					message='No tool call arguments in response',
+					status_code=500,
+					model=self.name,
+				)
+			raw_content = tool_calls[0].function.arguments
+		else:
+			if not message.content:
+				raise ModelProviderError(
+					message='No content in response',
+					status_code=500,
+					model=self.name,
+				)
+			raw_content = message.content
+
+		parsed_response = output_format.model_validate_json(raw_content)
 		usage = self._get_usage(response)
 
 		return ChatInvokeCompletion(
