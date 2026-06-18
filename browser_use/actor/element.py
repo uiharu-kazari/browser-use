@@ -544,12 +544,12 @@ class Element:
 		# different select types (single vs multi-select) differently
 		node_id = await self._get_node_id()
 
-		# Request child nodes to get the options
-		params: 'RequestChildNodesParameters' = {'nodeId': node_id, 'depth': 1}
+		# Request child nodes to get the options (depth 2 so each <option>'s child #text node is included)
+		params: 'RequestChildNodesParameters' = {'nodeId': node_id, 'depth': 2}
 		await self._client.send.DOM.requestChildNodes(params, session_id=self._session_id)
 
 		# Get the updated node description with children
-		describe_params: 'DescribeNodeParameters' = {'nodeId': node_id, 'depth': 1}
+		describe_params: 'DescribeNodeParameters' = {'nodeId': node_id, 'depth': 2}
 		describe_result = await self._client.send.DOM.describeNode(describe_params, session_id=self._session_id)
 
 		select_node = describe_result['node']
@@ -565,9 +565,15 @@ class Element:
 						option_attrs[attrs[i]] = attrs[i + 1]
 
 				option_value = option_attrs.get('value', '')
-				option_text = child.get('nodeValue', '')
+				# The visible label of an <option> lives in its child #text node, not in the
+				# option element's own nodeValue (which is empty for element nodes).
+				option_text = ''
+				for option_child in child.get('children', []):
+					if option_child.get('nodeName', '').lower() == '#text':
+						option_text = (option_child.get('nodeValue', '') or '').strip()
+						break
 
-				# Check if this option should be selected
+				# Check if this option should be selected (match by value or visible text)
 				should_select = option_value in values or option_text in values
 
 				if should_select:
