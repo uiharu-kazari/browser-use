@@ -120,6 +120,22 @@ class ChatOpenAI(BaseChatModel):
 	def name(self) -> str:
 		return str(self.model)
 
+	def _is_reasoning_model(self) -> bool:
+		"""Whether this model takes reasoning_effort (and rejects temperature).
+
+		Matches on exact id or a hyphen-boundary prefix (so dated/versioned ids like
+		'gpt-5-2025-08-07' or 'o3-mini-...' still match) rather than a bare substring,
+		which previously misclassified non-reasoning variants such as 'gpt-5-chat-latest'
+		and collided short ids like 'o1'/'o3' with unrelated names.
+		"""
+		if not self.reasoning_models:
+			return False
+		model = str(self.model).lower()
+		# gpt-5-chat-* are non-reasoning chat variants despite the gpt-5 prefix
+		if 'chat' in model:
+			return False
+		return any(model == m or model.startswith(f'{m}-') for m in (str(rm).lower() for rm in self.reasoning_models))
+
 	def _get_usage(self, response: ChatCompletion) -> ChatInvokeUsage | None:
 		if response.usage is not None:
 			# Note: completion_tokens already includes reasoning_tokens per OpenAI API docs.
@@ -186,7 +202,7 @@ class ChatOpenAI(BaseChatModel):
 			if self.service_tier is not None:
 				model_params['service_tier'] = self.service_tier
 
-			if self.reasoning_models and any(str(m).lower() in str(self.model).lower() for m in self.reasoning_models):
+			if self._is_reasoning_model():
 				model_params['reasoning_effort'] = self.reasoning_effort
 				model_params.pop('temperature', None)
 				model_params.pop('frequency_penalty', None)
