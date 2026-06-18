@@ -4,6 +4,7 @@ Handles Gmail API authentication, email reading, and 2FA code extraction.
 This service provides a clean interface for agents to interact with Gmail.
 """
 
+import asyncio
 import base64
 import logging
 import os
@@ -11,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import anyio
+from google.auth.exceptions import RefreshError
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
@@ -102,10 +104,18 @@ class GmailService:
 
 			# If no valid credentials, run OAuth flow
 			if not self.creds or not self.creds.valid:
+				refreshed = False
 				if self.creds and self.creds.expired and self.creds.refresh_token:
 					logger.info('🔄 Refreshing expired tokens...')
-					self.creds.refresh(Request())
-				else:
+					try:
+						await asyncio.to_thread(self.creds.refresh, Request())
+						refreshed = True
+					except RefreshError as e:
+						# Refresh token revoked/expired: fall through to a fresh interactive flow.
+						logger.warning(f'⚠️ Token refresh failed ({e}); starting a new OAuth flow...')
+						self.creds = None
+
+				if not refreshed:
 					logger.info('🌐 Starting OAuth flow...')
 					if not os.path.exists(self.credentials_file):
 						logger.error(
@@ -119,8 +129,10 @@ class GmailService:
 						return False
 
 					flow = InstalledAppFlow.from_client_secrets_file(str(self.credentials_file), self.SCOPES)
-					# Use specific redirect URI to match OAuth credentials
-					self.creds = flow.run_local_server(port=8080, open_browser=True)
+					# Use specific redirect URI to match OAuth credentials.
+					# run_local_server blocks until the user finishes the browser consent flow,
+					# so run it in a thread to avoid stalling the asyncio event loop.
+					self.creds = await asyncio.to_thread(flow.run_local_server, port=8080, open_browser=True)
 
 				# Save tokens for next time
 				await anyio.Path(self.token_file).write_text(self.creds.to_json())
